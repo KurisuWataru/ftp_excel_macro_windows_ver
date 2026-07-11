@@ -137,6 +137,71 @@ nodiff_body="${TMP}/body-nodiff.md"
 nodiff_out="$(cat "${nodiff_body}")"
 assert_contains "no-diff reason shown" "変更点はありません" "${nodiff_out}"
 
+# Case 4: AI digest is emitted from the same range for the AI overview step.
+GITREPO="${TMP}/repo-digest"
+mkdir -p "${GITREPO}"
+git_c init -q
+: > "${GITREPO}/base.txt"
+git_c add base.txt
+git_c commit -q -m '初期コミット'
+git_c tag 2026_03_10
+printf 'line1\nline2\n' > "${GITREPO}/ftp_func.ps1"
+git_c add ftp_func.ps1
+git_c commit -q -m 'fix: FTP接続を修正'
+digest_body="${TMP}/body-digest.md"
+digest_file="${TMP}/digest.txt"
+( cd "${GITREPO}" && bash "${BODY_SCRIPT}" 2026_03_13 "${digest_body}" "${digest_file}" )
+digest_out="$(cat "${digest_file}")"
+assert_contains "digest has commit section" "# コミット" "${digest_out}"
+assert_contains "digest lists commit subject" "- fix: FTP接続を修正" "${digest_out}"
+assert_contains "digest has diffstat section" "# 変更ファイル（統計）" "${digest_out}"
+assert_contains "digest has diff excerpt" "# 差分抜粋" "${digest_out}"
+assert_contains "digest includes file name" "ftp_func.ps1" "${digest_out}"
+
+# merge-ai-summary.sh: additive AI overview with deterministic fallback.
+MERGE_SCRIPT="${ROOT}/.github/scripts/merge-ai-summary.sh"
+make_body() {
+  printf '## 改修内容\n\n- fix: FTP接続を修正\n\n## 変更ファイル\n\n- `ftp_func.ps1`\n' > "$1"
+}
+
+# Valid Japanese overview -> prepended above the deterministic body.
+mbody="${TMP}/merge-valid.md"
+make_body "${mbody}"
+AI_OK=true AI_TEXT='今回の変更ではFTP接続の不具合を修正しました。' bash "${MERGE_SCRIPT}" "${mbody}"
+merged="$(cat "${mbody}")"
+assert_contains "merged has overview heading" "## 概要" "${merged}"
+assert_contains "merged has ai text" "FTP接続の不具合を修正" "${merged}"
+assert_contains "merged keeps deterministic body" "## 改修内容" "${merged}"
+overview_first="$(head -n1 "${mbody}")"
+assert_eq "overview is first" "## 概要" "${overview_first}"
+heading_count="$(grep -c '^## 概要$' "${mbody}")"
+assert_eq "single overview heading" "1" "${heading_count}"
+
+# AI step failed -> body unchanged (no overview).
+mbody="${TMP}/merge-failed.md"
+make_body "${mbody}"
+AI_OK=false AI_TEXT='この概要は使われないはずです。' bash "${MERGE_SCRIPT}" "${mbody}"
+assert_eq "failed ai keeps first heading" "## 改修内容" "$(head -n1 "${mbody}")"
+
+# Empty AI output -> body unchanged.
+mbody="${TMP}/merge-empty.md"
+make_body "${mbody}"
+AI_OK=true AI_TEXT='' bash "${MERGE_SCRIPT}" "${mbody}"
+assert_eq "empty ai keeps first heading" "## 改修内容" "$(head -n1 "${mbody}")"
+
+# Non-Japanese output -> rejected, body unchanged.
+mbody="${TMP}/merge-english.md"
+make_body "${mbody}"
+AI_OK=true AI_TEXT='This release fixes the FTP connection bug and updates files.' bash "${MERGE_SCRIPT}" "${mbody}"
+assert_eq "english ai keeps first heading" "## 改修内容" "$(head -n1 "${mbody}")"
+
+# Model added its own "## 概要" heading -> not duplicated.
+mbody="${TMP}/merge-heading.md"
+make_body "${mbody}"
+AI_OK=true AI_TEXT='## 概要
+今回の変更ではFTP接続の不具合を修正しました。' bash "${MERGE_SCRIPT}" "${mbody}"
+assert_eq "dedup overview heading" "1" "$(grep -c '^## 概要$' "${mbody}")"
+
 echo "PASS=${pass} FAIL=${fail}"
 if [[ "${fail}" -ne 0 ]]; then
   exit 1

@@ -11,6 +11,7 @@ BeforeAll {
     $script:ZipScriptContent = Get-RepoFileContent -RepoRoot $RepoRoot -RelativePath (Get-ReleaseZipScriptRelativePath)
     $script:ZipPythonContent = Get-RepoFileContent -RepoRoot $RepoRoot -RelativePath (Get-ReleaseZipPythonRelativePath)
     $script:BodyScriptContent = Get-RepoFileContent -RepoRoot $RepoRoot -RelativePath (Get-ReleaseBodyScriptRelativePath)
+    $script:MergeScriptContent = Get-RepoFileContent -RepoRoot $RepoRoot -RelativePath (Get-ReleaseMergeScriptRelativePath)
     $script:ReleaseScriptContent = Get-RepoFileContent -RepoRoot $RepoRoot -RelativePath (Get-ReleaseScriptRelativePath)
 }
 
@@ -100,5 +101,24 @@ Describe 'release script wiring contract' {
         $script:ReleaseScriptContent | Should -Match 'git\.updateRef\('
         $script:ReleaseScriptContent | Should -Match 'ref:\s*`tags/'
         $script:ReleaseScriptContent | Should -Match 'force:\s*true'
+    }
+
+    It 'should attempt a best-effort AI overview with deterministic fallback' {
+        # Free-tier GitHub Models via the built-in token, never failing the run.
+        $script:WorkflowContent | Should -Match '(?m)^\s+models:\s+read\s*$'
+        $script:WorkflowContent | Should -Match 'actions/ai-inference@'
+        $script:WorkflowContent | Should -Match 'openai/gpt-4o-mini'
+        # ai-inference@v1 reads 'max-tokens', not 'max-completion-tokens'.
+        $script:WorkflowContent | Should -Match '(?m)^\s+max-tokens:'
+        $script:WorkflowContent | Should -Not -Match 'max-completion-tokens'
+        $script:WorkflowContent | Should -Match 'continue-on-error:\s*true'
+        $script:WorkflowContent | Should -Match "steps\.body\.outputs\.prev_tag != ''"
+        $escapedMerge = [regex]::Escape((Get-ReleaseMergeScriptRelativePath))
+        $script:WorkflowContent | Should -Match $escapedMerge
+        # The merge is additive and must fall back to the deterministic body.
+        $script:BodyScriptContent | Should -Match 'digest_path'
+        $script:MergeScriptContent | Should -Match 'AI_OK'
+        $script:MergeScriptContent | Should -Match 'keep_deterministic'
+        $script:MergeScriptContent | Should -Match '## 概要'
     }
 }

@@ -4,6 +4,7 @@ $script:ReleaseMetadataScriptRelativePath = '.github/scripts/resolve-release-met
 $script:ReleaseZipScriptRelativePath = '.github/scripts/create-release-zip.sh'
 $script:ReleaseZipPythonRelativePath = '.github/scripts/create-release-zip.py'
 $script:ReleaseBodyScriptRelativePath = '.github/scripts/generate-release-body.sh'
+$script:ReleaseMergeScriptRelativePath = '.github/scripts/merge-ai-summary.sh'
 $script:ReleaseScriptRelativePath = '.github/scripts/create-or-update-release.js'
 
 function Get-ReleaseAssetsRelativePath {
@@ -28,6 +29,10 @@ function Get-ReleaseZipPythonRelativePath {
 
 function Get-ReleaseBodyScriptRelativePath {
     return $script:ReleaseBodyScriptRelativePath
+}
+
+function Get-ReleaseMergeScriptRelativePath {
+    return $script:ReleaseMergeScriptRelativePath
 }
 
 function Get-ReleaseScriptRelativePath {
