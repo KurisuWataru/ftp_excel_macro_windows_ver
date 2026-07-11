@@ -14,10 +14,19 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Full history + tags are required to diff against the previous tag.
+          fetch-depth: 0
 
       - name: Resolve release metadata
         id: meta
         run: bash .github/scripts/resolve-release-metadata.sh
+
+      - name: Generate release body
+        id: body
+        env:
+          DATE_TAG: ${{ steps.meta.outputs.date_tag }}
+        run: bash .github/scripts/generate-release-body.sh "${DATE_TAG}" "${RUNNER_TEMP}/release-body.md"
 
       - name: Create release ZIP
         env:
@@ -32,6 +41,8 @@ jobs:
           RELEASE_TITLE: ${{ steps.meta.outputs.release_title }}
           ZIP_PATH: ${{ steps.meta.outputs.zip_path }}
           ZIP_NAME: ${{ steps.meta.outputs.zip_name }}
+          RELEASE_BODY_PATH: ${{ steps.body.outputs.body_path }}
+          PREVIOUS_TAG: ${{ steps.body.outputs.prev_tag }}
         with:
           script: |
             const { createOrUpdateRelease } = require('./.github/scripts/create-or-update-release.js');

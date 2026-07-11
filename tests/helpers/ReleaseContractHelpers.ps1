@@ -3,6 +3,7 @@ $script:ReleaseWorkflowRelativePath = '.github/workflows/release.yml'
 $script:ReleaseMetadataScriptRelativePath = '.github/scripts/resolve-release-metadata.sh'
 $script:ReleaseZipScriptRelativePath = '.github/scripts/create-release-zip.sh'
 $script:ReleaseZipPythonRelativePath = '.github/scripts/create-release-zip.py'
+$script:ReleaseBodyScriptRelativePath = '.github/scripts/generate-release-body.sh'
 $script:ReleaseScriptRelativePath = '.github/scripts/create-or-update-release.js'
 
 function Get-ReleaseAssetsRelativePath {
@@ -23,6 +24,10 @@ function Get-ReleaseZipScriptRelativePath {
 
 function Get-ReleaseZipPythonRelativePath {
     return $script:ReleaseZipPythonRelativePath
+}
+
+function Get-ReleaseBodyScriptRelativePath {
+    return $script:ReleaseBodyScriptRelativePath
 }
 
 function Get-ReleaseScriptRelativePath {

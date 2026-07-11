@@ -82,6 +82,61 @@ else
   fi
 fi
 
+# Release body: Japanese summary from commit diff since the previous tag.
+BODY_SCRIPT="${ROOT}/.github/scripts/generate-release-body.sh"
+git_c() {
+  git -C "${GITREPO}" -c user.email=test@example.com -c user.name='Release Test' "$@"
+}
+
+# Case 1: previous tag exists with new commits + a Japanese file name.
+GITREPO="${TMP}/repo-diff"
+mkdir -p "${GITREPO}"
+git_c init -q
+: > "${GITREPO}/base.txt"
+git_c add base.txt
+git_c commit -q -m '初期コミット'
+git_c tag 2026_03_10
+: > "${GITREPO}/ftp_func.ps1"
+git_c add ftp_func.ps1
+git_c commit -q -m 'fix: FTP接続を修正'
+: > "${GITREPO}/FTPコマンド作成マクロ_windows版.xlsm"
+git_c add 'FTPコマンド作成マクロ_windows版.xlsm'
+git_c commit -q -m 'feat: マクロを追加'
+diff_body="${TMP}/body-diff.md"
+( cd "${GITREPO}" && bash "${BODY_SCRIPT}" 2026_03_13 "${diff_body}" )
+diff_out="$(cat "${diff_body}")"
+assert_contains "body has changes heading" "## 改修内容" "${diff_out}"
+assert_contains "body has files heading" "## 変更ファイル" "${diff_out}"
+assert_contains "body lists ftp commit" "- fix: FTP接続を修正" "${diff_out}"
+assert_contains "body lists macro commit" "- feat: マクロを追加" "${diff_out}"
+assert_contains "body lists changed ps1" "- \`ftp_func.ps1\`" "${diff_out}"
+assert_contains "body lists japanese file" "- \`FTPコマンド作成マクロ_windows版.xlsm\`" "${diff_out}"
+
+# Case 2: no previous tag -> explicit reason, not an empty summary.
+GITREPO="${TMP}/repo-notag"
+mkdir -p "${GITREPO}"
+git_c init -q
+: > "${GITREPO}/only.txt"
+git_c add only.txt
+git_c commit -q -m '唯一のコミット'
+notag_body="${TMP}/body-notag.md"
+( cd "${GITREPO}" && bash "${BODY_SCRIPT}" 2026_03_13 "${notag_body}" )
+notag_out="$(cat "${notag_body}")"
+assert_contains "no-tag reason shown" "前回リリースのタグが見つからないため" "${notag_out}"
+
+# Case 3: previous tag but no new commits -> "no changes" reason.
+GITREPO="${TMP}/repo-nodiff"
+mkdir -p "${GITREPO}"
+git_c init -q
+: > "${GITREPO}/base.txt"
+git_c add base.txt
+git_c commit -q -m '初期コミット'
+git_c tag 2026_03_10
+nodiff_body="${TMP}/body-nodiff.md"
+( cd "${GITREPO}" && bash "${BODY_SCRIPT}" 2026_03_13 "${nodiff_body}" )
+nodiff_out="$(cat "${nodiff_body}")"
+assert_contains "no-diff reason shown" "変更点はありません" "${nodiff_out}"
+
 echo "PASS=${pass} FAIL=${fail}"
 if [[ "${fail}" -ne 0 ]]; then
   exit 1

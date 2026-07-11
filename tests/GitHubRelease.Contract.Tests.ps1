@@ -10,6 +10,7 @@ BeforeAll {
     $script:MetadataScriptContent = Get-RepoFileContent -RepoRoot $RepoRoot -RelativePath (Get-ReleaseMetadataScriptRelativePath)
     $script:ZipScriptContent = Get-RepoFileContent -RepoRoot $RepoRoot -RelativePath (Get-ReleaseZipScriptRelativePath)
     $script:ZipPythonContent = Get-RepoFileContent -RepoRoot $RepoRoot -RelativePath (Get-ReleaseZipPythonRelativePath)
+    $script:BodyScriptContent = Get-RepoFileContent -RepoRoot $RepoRoot -RelativePath (Get-ReleaseBodyScriptRelativePath)
     $script:ReleaseScriptContent = Get-RepoFileContent -RepoRoot $RepoRoot -RelativePath (Get-ReleaseScriptRelativePath)
 }
 
@@ -63,9 +64,22 @@ Describe 'release script wiring contract' {
         $script:ZipPythonContent | Should -Match 'unzip'
     }
 
+    It 'should generate the Japanese release body from the commit diff' {
+        $escapedBody = [regex]::Escape((Get-ReleaseBodyScriptRelativePath))
+        $script:WorkflowContent | Should -Match $escapedBody
+        $script:WorkflowContent | Should -Match 'fetch-depth:\s*0'
+        $script:BodyScriptContent | Should -Match 'git describe --tags --abbrev=0 --exclude'
+        $script:BodyScriptContent | Should -Match 'git log --no-merges'
+        $script:BodyScriptContent | Should -Match 'core\.quotePath=false'
+        $script:BodyScriptContent | Should -Match '## 改修内容'
+        $script:BodyScriptContent | Should -Match '## 変更ファイル'
+    }
+
     It 'should invoke createOrUpdateRelease from the shared node script' {
         $script:WorkflowContent | Should -Match 'createOrUpdateRelease'
         $script:WorkflowContent | Should -Match 'create-or-update-release\.js'
+        $script:WorkflowContent | Should -Match 'RELEASE_BODY_PATH:'
+        $script:WorkflowContent | Should -Match 'PREVIOUS_TAG:'
         $script:ReleaseScriptContent | Should -Match 'getReleaseByTag\('
         $script:ReleaseScriptContent | Should -Match 'createRelease\('
         $script:ReleaseScriptContent | Should -Match 'updateRelease\('
@@ -74,13 +88,17 @@ Describe 'release script wiring contract' {
         $script:ReleaseScriptContent | Should -Match 'uploadReleaseAsset\('
     }
 
-    It 'should enable generate_release_notes only on createRelease' {
-        $script:ReleaseScriptContent | Should -Match '(?s)createRelease\(\{[^}]*generate_release_notes:\s*true'
-        if ($script:ReleaseScriptContent -match '(?s)updateRelease\(\{([^}]*)\}') {
-            $Matches[1] | Should -Not -Match 'generate_release_notes'
-        }
-        else {
-            throw 'updateRelease call not found'
-        }
+    It 'should prepend the summary to the auto-generated notes on both paths' {
+        $script:ReleaseScriptContent | Should -Match 'generateReleaseNotes\('
+        $script:ReleaseScriptContent | Should -Match 'RELEASE_BODY_PATH'
+        $script:ReleaseScriptContent | Should -Match '(?s)createRelease\(\{[^}]*body,'
+        $script:ReleaseScriptContent | Should -Match '(?s)updateRelease\(\{[^}]*body,'
+        $script:ReleaseScriptContent | Should -Not -Match 'generate_release_notes'
+    }
+
+    It 'should move the date tag to HEAD on the same-day update path' {
+        $script:ReleaseScriptContent | Should -Match 'git\.updateRef\('
+        $script:ReleaseScriptContent | Should -Match 'ref:\s*`tags/'
+        $script:ReleaseScriptContent | Should -Match 'force:\s*true'
     }
 }
