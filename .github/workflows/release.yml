@@ -11,15 +11,24 @@ permissions:
   # best-effort AI overview. No secret or external API key is required.
   models: read
 
+concurrency:
+  # Serialize release runs so same-day pushes to main do not race on the
+  # date tag / release. Do not cancel an in-progress release.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           # Full history + tags are required to diff against the previous tag.
           fetch-depth: 0
+          # The release step authenticates via github-script's octokit, so the
+          # checkout credentials do not need to persist in the local git config.
+          persist-credentials: false
 
       - name: Resolve release metadata
         id: meta
@@ -38,7 +47,7 @@ jobs:
         # summary in the merge step below.
         if: steps.body.outputs.prev_tag != ''
         continue-on-error: true
-        uses: actions/ai-inference@v1
+        uses: actions/ai-inference@b81b2afb8390ee6839b494a404766bef6493c7d9 # v1.2.8
         with:
           model: openai/gpt-4o-mini
           # ai-inference@v1 reads 'max-tokens' (max-completion-tokens exists only
@@ -56,7 +65,8 @@ jobs:
         env:
           AI_OK: ${{ steps.ai.outcome == 'success' }}
           AI_TEXT: ${{ steps.ai.outputs.response }}
-        run: bash .github/scripts/merge-ai-summary.sh "${{ steps.body.outputs.body_path }}"
+          BODY_PATH: ${{ steps.body.outputs.body_path }}
+        run: bash .github/scripts/merge-ai-summary.sh "${BODY_PATH}"
 
       - name: Create release ZIP
         env:
@@ -65,7 +75,7 @@ jobs:
         run: bash .github/scripts/create-release-zip.sh "${ASSETS_FILE}" "${ZIP_PATH}"
 
       - name: Create or update GitHub Release
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           DATE_TAG: ${{ steps.meta.outputs.date_tag }}
           RELEASE_TITLE: ${{ steps.meta.outputs.release_title }}

@@ -121,4 +121,18 @@ Describe 'release script wiring contract' {
         $script:MergeScriptContent | Should -Match 'keep_deterministic'
         $script:MergeScriptContent | Should -Match '## 概要'
     }
+
+    It 'should be hardened for public-repo use' {
+        # Every third-party action is pinned to a full commit SHA (40 hex),
+        # never a mutable tag.
+        $script:WorkflowContent | Should -Match 'uses:\s*actions/checkout@[0-9a-f]{40}'
+        $script:WorkflowContent | Should -Match 'uses:\s*actions/ai-inference@[0-9a-f]{40}'
+        $script:WorkflowContent | Should -Match 'uses:\s*actions/github-script@[0-9a-f]{40}'
+        $script:WorkflowContent | Should -Not -Match 'uses:\s*actions/[^@\s]+@v\d'
+        # Checkout does not persist credentials in the local git config.
+        $script:WorkflowContent | Should -Match 'persist-credentials:\s*false'
+        # Release runs are serialized without cancelling an in-progress run.
+        $script:WorkflowContent | Should -Match '(?m)^concurrency:'
+        $script:WorkflowContent | Should -Match 'cancel-in-progress:\s*false'
+    }
 }
