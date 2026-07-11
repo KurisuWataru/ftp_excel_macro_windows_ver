@@ -64,12 +64,12 @@ function Get-DockerComposeEnvironmentValue {
         [string]$VariableName
     )
 
-    $mapPattern = "(?m)^\s*$VariableName:\s*(.+?)\s*$"
+    $mapPattern = "(?m)^\s*${VariableName}:\s*(.+?)\s*$"
     if ($Content -match $mapPattern) {
         return $Matches[1].Trim().Trim('"').Trim("'")
     }
 
-    $listPattern = "(?m)^\s*-\s*$VariableName=(.+?)\s*$"
+    $listPattern = "(?m)^\s*-\s*${VariableName}=(.+?)\s*$"
     if ($Content -match $listPattern) {
         return $Matches[1].Trim().Trim('"').Trim("'")
     }
