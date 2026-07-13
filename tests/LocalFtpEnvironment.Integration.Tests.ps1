@@ -6,7 +6,6 @@ BeforeAll {
     $script:ComposeContent = Get-RepoFileContent -RepoRoot $RepoRoot -RelativePath 'docker-compose.yml'
     $script:ConfigExampleContent = Get-RepoFileContent -RepoRoot $RepoRoot -RelativePath 'config.ps1.example'
     $script:IpCheckExampleContent = Get-RepoFileContent -RepoRoot $RepoRoot -RelativePath 'ip_check.ps1.example'
-    $script:VsftpdContent = Get-RepoFileContent -RepoRoot $RepoRoot -RelativePath 'docker/vsftpd.conf'
 }
 
 Describe 'Local FTP environment integration' {
@@ -27,12 +26,11 @@ Describe 'Local FTP environment integration' {
         $environmentKeys | Should -Contain $ftpHost
     }
 
-    It 'should align vsftpd.conf pasv_address with config.ps1.example ftpHost' {
-        $pasvMatch = [regex]::Match($script:VsftpdContent, '(?m)^\s*pasv_address=(\S+)\s*$')
-        $pasvMatch.Success | Should -Be $true
+    It 'should align compose PASV_ADDRESS with config.ps1.example ftpHost' {
+        $pasvAddress = Get-DockerComposeEnvironmentValue -Content $script:ComposeContent -VariableName 'PASV_ADDRESS'
         $ftpHost = Get-PowerShellAssignmentValue -Content $script:ConfigExampleContent -VariableName 'ftpHost'
 
-        $pasvMatch.Groups[1].Value | Should -Be $ftpHost
+        $pasvAddress | Should -Be $ftpHost
     }
 
     It 'should reference the same ftp-root volume path in compose and local-data layout' {

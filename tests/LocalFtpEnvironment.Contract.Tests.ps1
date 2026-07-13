@@ -2,6 +2,27 @@ BeforeAll {
     $helperPath = Join-Path $PSScriptRoot 'helpers/ContractTestHelpers.ps1'
     . $helperPath
 
+    $script:FtpControlPortLoopbackPattern = '(?m)^\s*-\s*"?127\.0\.0\.1:21:21"?\s*$'
+    $script:FtpControlPortBarePattern = '(?m)^\s*-\s*"?21:21"?\s*$'
+    $script:DockerComposeRelativePath = 'docker-compose.yml'
+    $script:VsftpdSslConfigRelativePath = 'docker/vsftpd-ssl.conf'
+
+    function script:Test-FtpControlPortLoopbackMapping {
+        param(
+            [Parameter(Mandatory)]
+            [string]$ComposeContent
+        )
+        return [bool]($ComposeContent -match $script:FtpControlPortLoopbackPattern)
+    }
+
+    function script:Test-FtpControlPortBareMapping {
+        param(
+            [Parameter(Mandatory)]
+            [string]$ComposeContent
+        )
+        return [bool]($ComposeContent -match $script:FtpControlPortBarePattern)
+    }
+
     $script:RepoRoot = Get-RepoRoot -TestsRoot $PSScriptRoot
     $script:RequiredConfigVariables = @(
         'ftpHost',
@@ -81,7 +102,7 @@ Describe 'ip_check.ps1.example' {
 
 Describe 'docker-compose.yml' {
     BeforeAll {
-        $script:ComposePath = 'docker-compose.yml'
+        $script:ComposePath = $script:DockerComposeRelativePath
         $script:ComposeContent = Get-RepoFileContent -RepoRoot $RepoRoot -RelativePath $ComposePath
     }
 
@@ -90,8 +111,12 @@ Describe 'docker-compose.yml' {
         Test-Path -LiteralPath $fullPath | Should -Be $true
     }
 
-    It 'should expose FTP control port 21' {
-        $script:ComposeContent | Should -Match '(?m)^\s*-\s*"?21:21"?'
+    It 'should expose FTP control port 21 on loopback' {
+        Test-FtpControlPortLoopbackMapping -ComposeContent $script:ComposeContent | Should -Be $true
+    }
+
+    It 'should reject bare FTP control port 21:21 without loopback' {
+        Test-FtpControlPortBareMapping -ComposeContent $script:ComposeContent | Should -Be $false
     }
 
     It 'should expose passive port range 21100-21110' {
@@ -110,50 +135,54 @@ Describe 'docker-compose.yml' {
         Get-DockerComposeEnvironmentValue -Content $script:ComposeContent -VariableName 'FTP_PASS' |
             Should -Not -BeNullOrEmpty
     }
+
+    It 'should set PASV_ADDRESS to 127.0.0.1 for Windows Docker Desktop' {
+        Get-DockerComposeEnvironmentValue -Content $script:ComposeContent -VariableName 'PASV_ADDRESS' |
+            Should -Be '127.0.0.1'
+    }
+
+    It 'should set PASV port range 21100-21110 via environment variables' {
+        Get-DockerComposeEnvironmentValue -Content $script:ComposeContent -VariableName 'PASV_MIN_PORT' |
+            Should -Be '21100'
+        Get-DockerComposeEnvironmentValue -Content $script:ComposeContent -VariableName 'PASV_MAX_PORT' |
+            Should -Be '21110'
+    }
 }
 
-Describe 'docker/vsftpd.conf' {
+Describe 'docker/vsftpd-ssl.conf' {
     BeforeAll {
-        $script:VsftpdPath = 'docker/vsftpd.conf'
-        $script:VsftpdContent = Get-RepoFileContent -RepoRoot $RepoRoot -RelativePath $VsftpdPath
+        $script:VsftpdSslPath = $script:VsftpdSslConfigRelativePath
+        $script:VsftpdSslContent = Get-RepoFileContent -RepoRoot $RepoRoot -RelativePath $VsftpdSslPath
     }
 
     It 'should exist' {
-        $fullPath = Join-Path $RepoRoot $VsftpdPath
+        $fullPath = Join-Path $RepoRoot $VsftpdSslPath
         Test-Path -LiteralPath $fullPath | Should -Be $true
     }
 
-    It 'should enable listen on port 21 for standalone vsftpd' {
-        $script:VsftpdContent | Should -Match '(?m)^\s*listen=YES\s*$'
-    }
-
     It 'should enable SSL for Explicit FTPS compatibility' {
-        $script:VsftpdContent | Should -Match '(?m)^\s*ssl_enable=YES\s*$'
+        $script:VsftpdSslContent | Should -Match '(?m)^\s*ssl_enable=YES\s*$'
     }
 
-    It 'should configure passive port range 21100-21110' {
-        $script:VsftpdContent | Should -Match '(?m)^\s*pasv_min_port=21100\s*$'
-        $script:VsftpdContent | Should -Match '(?m)^\s*pasv_max_port=21110\s*$'
+    It 'should force SSL for local data and logins' {
+        $script:VsftpdSslContent | Should -Match '(?m)^\s*force_local_data_ssl=YES\s*$'
+        $script:VsftpdSslContent | Should -Match '(?m)^\s*force_local_logins_ssl=YES\s*$'
     }
 
-    It 'should set pasv_address to 127.0.0.1 for Windows Docker Desktop' {
-        $script:VsftpdContent | Should -Match '(?m)^\s*pasv_address=127\.0\.0\.1\s*$'
-    }
-
-    It 'should set secure_chroot_dir when chroot_local_user is enabled' {
-        $script:VsftpdContent | Should -Match '(?m)^\s*chroot_local_user=YES\s*$'
-        $script:VsftpdContent | Should -Match '(?m)^\s*secure_chroot_dir=/var/run/vsftpd/empty\s*$'
+    It 'should configure the self-signed certificate paths' {
+        $script:VsftpdSslContent | Should -Match '(?m)^\s*rsa_cert_file=/etc/vsftpd/vsftpd\.pem\s*$'
+        $script:VsftpdSslContent | Should -Match '(?m)^\s*rsa_private_key_file=/etc/vsftpd/vsftpd\.pem\s*$'
     }
 
     It 'should not include section label comments' {
-        $script:VsftpdContent | Should -Not -Match '(?m)^\s*#\s*ローカルユーザー設定\s*$'
-        $script:VsftpdContent | Should -Not -Match '(?m)^\s*#\s*ログ\s*$'
+        $script:VsftpdSslContent | Should -Not -Match '(?m)^\s*#\s*ローカルユーザー設定\s*$'
+        $script:VsftpdSslContent | Should -Not -Match '(?m)^\s*#\s*ログ\s*$'
     }
 
     It 'should not include What/How header comments duplicated from README' {
-        $script:VsftpdContent | Should -Not -Match '(?m)^\s*#\s*待ち受け'
-        $script:VsftpdContent | Should -Not -Match '(?m)^\s*#\s*Explicit FTPS'
-        $script:VsftpdContent | Should -Not -Match '(?m)^\s*#\s*パッシブモード'
+        $script:VsftpdSslContent | Should -Not -Match '(?m)^\s*#\s*待ち受け'
+        $script:VsftpdSslContent | Should -Not -Match '(?m)^\s*#\s*Explicit FTPS'
+        $script:VsftpdSslContent | Should -Not -Match '(?m)^\s*#\s*パッシブモード'
     }
 }
 
@@ -205,6 +234,33 @@ Describe 'ContractTestHelpers.Get-RepoFileContent' {
     It 'should propagate read failures instead of swallowing them' {
         { Get-RepoFileContent -RepoRoot $RepoRoot -RelativePath 'missing-file-for-contract-test.txt' } |
             Should -Throw 'Required file not found: missing-file-for-contract-test.txt'
+    }
+}
+
+Describe 'FTP control port mapping contract' {
+    It 'should accept loopback-bound 21:21 mappings' {
+        Test-FtpControlPortLoopbackMapping -ComposeContent '  - "127.0.0.1:21:21"' | Should -Be $true
+        Test-FtpControlPortLoopbackMapping -ComposeContent '  - 127.0.0.1:21:21' | Should -Be $true
+    }
+
+    It 'should reject loopback mappings with wrong port suffixes' {
+        Test-FtpControlPortLoopbackMapping -ComposeContent '  - "127.0.0.1:21:210"' | Should -Be $false
+        Test-FtpControlPortLoopbackMapping -ComposeContent '  - 127.0.0.1:21:21extra' | Should -Be $false
+    }
+
+    It 'should not treat bare 21:21 as loopback mapping' {
+        Test-FtpControlPortLoopbackMapping -ComposeContent '  - "21:21"' | Should -Be $false
+        Test-FtpControlPortLoopbackMapping -ComposeContent '  - 21:21' | Should -Be $false
+    }
+
+    It 'should detect bare 21:21 mappings as forbidden' {
+        Test-FtpControlPortBareMapping -ComposeContent '  - "21:21"' | Should -Be $true
+        Test-FtpControlPortBareMapping -ComposeContent '  - 21:21' | Should -Be $true
+    }
+
+    It 'should not flag loopback 21:21 as bare mapping' {
+        Test-FtpControlPortBareMapping -ComposeContent '  - "127.0.0.1:21:21"' | Should -Be $false
+        Test-FtpControlPortBareMapping -ComposeContent '  - 127.0.0.1:21:21' | Should -Be $false
     }
 }
 

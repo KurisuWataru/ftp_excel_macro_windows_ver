@@ -4,6 +4,110 @@ BeforeAll {
     . $contractHelperPath
     . $releaseHelperPath
 
+    $script:ForbiddenGenerateReleaseNotesKeyPattern = '(["'']?)generate_release_notes\1\s*:'
+    $script:ForbiddenMaxCompletionTokensKeyPattern = '(["'']?)max-completion-tokens\1\s*:'
+    $script:ForbiddenMaxCompletionTokensOptionPattern = '(?<![\w-])--max-completion-tokens(?![\w-])'
+
+    function script:Get-ReleaseContractScanText {
+        param(
+            [Parameter(Mandatory)]
+            [string]$Content
+        )
+
+        $builder = [System.Text.StringBuilder]::new()
+        $i = 0
+        $length = $Content.Length
+
+        while ($i -lt $length) {
+            $ch = $Content[$i]
+
+            if ($ch -eq '/' -and ($i + 1) -lt $length -and $Content[$i + 1] -eq '*') {
+                $i += 2
+                while (($i + 1) -lt $length -and -not ($Content[$i] -eq '*' -and $Content[$i + 1] -eq '/')) {
+                    $i++
+                }
+                if (($i + 1) -lt $length) {
+                    $i += 2
+                }
+                else {
+                    $i = $length
+                }
+                [void]$builder.Append(' ')
+                continue
+            }
+
+            if ($ch -eq '/' -and ($i + 1) -lt $length -and $Content[$i + 1] -eq '/') {
+                while ($i -lt $length -and $Content[$i] -ne "`n") {
+                    $i++
+                }
+                continue
+            }
+
+            if ($ch -eq '#') {
+                while ($i -lt $length -and $Content[$i] -ne "`n") {
+                    $i++
+                }
+                continue
+            }
+
+            if ($ch -eq '"' -or $ch -eq "'") {
+                $quote = $ch
+                $start = $i
+                $i++
+                while ($i -lt $length -and $Content[$i] -ne $quote) {
+                    if ($Content[$i] -eq '\' -and ($i + 1) -lt $length) {
+                        $i += 2
+                        continue
+                    }
+                    $i++
+                }
+                if ($i -lt $length) {
+                    $i++
+                }
+
+                $j = $i
+                while ($j -lt $length -and [char]::IsWhiteSpace($Content[$j]) -and $Content[$j] -ne "`n") {
+                    $j++
+                }
+                if ($j -lt $length -and $Content[$j] -eq ':') {
+                    [void]$builder.Append($Content.Substring($start, $i - $start))
+                }
+                else {
+                    [void]$builder.Append(' ')
+                }
+                continue
+            }
+
+            [void]$builder.Append($ch)
+            $i++
+        }
+
+        return $builder.ToString()
+    }
+
+    function script:Test-ForbiddenGenerateReleaseNotesKeyUsage {
+        param(
+            [Parameter(Mandatory)]
+            [string]$Content
+        )
+
+        $scanText = Get-ReleaseContractScanText -Content $Content
+        return [bool]($scanText -match $script:ForbiddenGenerateReleaseNotesKeyPattern)
+    }
+
+    function script:Test-ForbiddenMaxCompletionTokensKeyUsage {
+        param(
+            [Parameter(Mandatory)]
+            [string]$Content
+        )
+
+        $scanText = Get-ReleaseContractScanText -Content $Content
+        if ($scanText -match $script:ForbiddenMaxCompletionTokensKeyPattern) {
+            return $true
+        }
+        return [bool]($scanText -match $script:ForbiddenMaxCompletionTokensOptionPattern)
+    }
+
     $script:RepoRoot = Get-RepoRoot -TestsRoot $PSScriptRoot
     $script:AssetFileNames = Get-ReleaseAssetFileNames -RepoRoot $RepoRoot
     $script:WorkflowContent = Get-RepoFileContent -RepoRoot $RepoRoot -RelativePath (Get-ReleaseWorkflowRelativePath)
@@ -94,7 +198,8 @@ Describe 'release script wiring contract' {
         $script:ReleaseScriptContent | Should -Match 'RELEASE_BODY_PATH'
         $script:ReleaseScriptContent | Should -Match '(?s)createRelease\(\{[^}]*body,'
         $script:ReleaseScriptContent | Should -Match '(?s)updateRelease\(\{[^}]*body,'
-        $script:ReleaseScriptContent | Should -Not -Match 'generate_release_notes'
+        Test-ForbiddenGenerateReleaseNotesKeyUsage -Content $script:ReleaseScriptContent |
+            Should -Be $false
     }
 
     It 'should move the date tag to HEAD on the same-day update path' {
@@ -110,7 +215,8 @@ Describe 'release script wiring contract' {
         $script:WorkflowContent | Should -Match 'openai/gpt-4o-mini'
         # ai-inference@v1 reads 'max-tokens', not 'max-completion-tokens'.
         $script:WorkflowContent | Should -Match '(?m)^\s+max-tokens:'
-        $script:WorkflowContent | Should -Not -Match 'max-completion-tokens'
+        Test-ForbiddenMaxCompletionTokensKeyUsage -Content $script:WorkflowContent |
+            Should -Be $false
         $script:WorkflowContent | Should -Match 'continue-on-error:\s*true'
         $script:WorkflowContent | Should -Match "steps\.body\.outputs\.prev_tag != ''"
         $escapedMerge = [regex]::Escape((Get-ReleaseMergeScriptRelativePath))
@@ -134,5 +240,109 @@ Describe 'release script wiring contract' {
         # Release runs are serialized without cancelling an in-progress run.
         $script:WorkflowContent | Should -Match '(?m)^concurrency:'
         $script:WorkflowContent | Should -Match 'cancel-in-progress:\s*false'
+    }
+}
+
+Describe 'forbidden release setting key contract' {
+    It 'should ignore generate_release_notes mentioned only in line comments' {
+        $commentOnly = @"
+// update paths identical — the update endpoint has no generate_release_notes
+const body = notes;
+"@
+        Test-ForbiddenGenerateReleaseNotesKeyUsage -Content $commentOnly | Should -Be $false
+    }
+
+    It 'should ignore generate_release_notes with a colon inside a line comment' {
+        $commentWithColon = @"
+// documented: generate_release_notes: true is not used
+const body = notes;
+"@
+        Test-ForbiddenGenerateReleaseNotesKeyUsage -Content $commentWithColon | Should -Be $false
+    }
+
+    It 'should ignore generate_release_notes inside a block comment' {
+        $blockComment = @"
+/* generate_release_notes: true is forbidden */
+const body = notes;
+"@
+        Test-ForbiddenGenerateReleaseNotesKeyUsage -Content $blockComment | Should -Be $false
+    }
+
+    It 'should ignore generate_release_notes inside an explanation string' {
+        $explanation = @"
+const explanation = "generate_release_notes: true is not used";
+const body = notes;
+"@
+        Test-ForbiddenGenerateReleaseNotesKeyUsage -Content $explanation | Should -Be $false
+    }
+
+    It 'should reject generate_release_notes used as a createRelease option key' {
+        $optionKey = @"
+await octokit.rest.repos.createRelease({
+  generate_release_notes: true,
+});
+"@
+        Test-ForbiddenGenerateReleaseNotesKeyUsage -Content $optionKey | Should -Be $true
+    }
+
+    It 'should reject quoted generate_release_notes used as a setting key' {
+        $quotedKey = @"
+await octokit.rest.repos.createRelease({
+  "generate_release_notes": true,
+});
+"@
+        Test-ForbiddenGenerateReleaseNotesKeyUsage -Content $quotedKey | Should -Be $true
+    }
+
+    It 'should ignore max-completion-tokens mentioned only in line comments' {
+        $commentOnly = @"
+# ai-inference@v1 reads 'max-tokens' (max-completion-tokens exists only
+# on the OpenAI Responses API)
+          max-tokens: 1000
+"@
+        Test-ForbiddenMaxCompletionTokensKeyUsage -Content $commentOnly | Should -Be $false
+    }
+
+    It 'should ignore max-completion-tokens with a colon inside a line comment' {
+        $commentWithColon = @"
+# documented: max-completion-tokens: 1000 is not used
+          max-tokens: 1000
+"@
+        Test-ForbiddenMaxCompletionTokensKeyUsage -Content $commentWithColon | Should -Be $false
+    }
+
+    It 'should ignore max-completion-tokens inside a trailing comment' {
+        $trailingComment = 'inference --model gpt # --max-completion-tokens is forbidden'
+        Test-ForbiddenMaxCompletionTokensKeyUsage -Content $trailingComment | Should -Be $false
+    }
+
+    It 'should ignore max-completion-tokens inside an explanation string' {
+        $explanation = @"
+const note = "max-completion-tokens: 1000 is not used";
+with:
+  max-tokens: 1000
+"@
+        Test-ForbiddenMaxCompletionTokensKeyUsage -Content $explanation | Should -Be $false
+    }
+
+    It 'should reject max-completion-tokens used as a workflow input key' {
+        $optionKey = @"
+        with:
+          max-completion-tokens: 1000
+"@
+        Test-ForbiddenMaxCompletionTokensKeyUsage -Content $optionKey | Should -Be $true
+    }
+
+    It 'should reject quoted max-completion-tokens used as a setting key' {
+        $quotedKey = @"
+        with:
+          "max-completion-tokens": 1000
+"@
+        Test-ForbiddenMaxCompletionTokensKeyUsage -Content $quotedKey | Should -Be $true
+    }
+
+    It 'should reject max-completion-tokens used as a CLI option' {
+        $cliOption = 'inference --max-completion-tokens 1000 --model gpt'
+        Test-ForbiddenMaxCompletionTokensKeyUsage -Content $cliOption | Should -Be $true
     }
 }

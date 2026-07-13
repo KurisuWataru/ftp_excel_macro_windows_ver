@@ -91,14 +91,44 @@ $targetEnvironments = @{
 
 ## ファイル構成
 
-* `FTPコマンド作成マクロ_windows版.xlsm`: 設定およびスクリプト生成用Excelファイル
+リポジトリの用途別構成は次のとおりです。
+
+### ルート（配布・実行資材）
+
+* `FTPコマンド作成マクロ_windows版.xlsm`: 設定およびスクリプト生成用Excelファイル（利用者が直接開く入口）
 * `ftp_func.ps1`: FTP処理の共通関数ライブラリ
 * `ip_check.ps1`: 接続先IP確認用設定ファイル
+* `config.ps1.example` / `ip_check.ps1.example`: 設定ファイルの雛形
 * `config.ps1`: 生成される設定ファイル（パスワードが含まれるため、Git管理外にすることをお勧めします）
 * `main_process.ps1`: 生成されるメイン実行スクリプト
 * `docker-compose.yml`: ローカル検証用 FTP サーバーの定義
+
+### `src/vba/`（開発用 VBA ソース）
+
+* `src/vba/main.bas`: Excel マクロの実行入口（`main` / `makeConfig`）のエクスポート
+* `src/vba/func.bas`: VBA 共通処理のエクスポート
+
+配布用 XLSM には VBA が内蔵されているため、実行時にこれらの `.bas` を参照しません。
+
+### `docker/`（ローカル FTP イメージ資材）
+
 * `docker/Dockerfile`: `fauria/vsftpd` をベースに、SSL 設定の追記と自己署名証明書の生成を行うイメージ定義
 * `docker/vsftpd-ssl.conf`: 標準 conf に追記する Explicit FTPS 用の設定
+
+### `local-data/`（ローカル検証データ）
+
+* `local-data/ftp-root/`: コンテナへマウントする FTP データ領域
+* `local-data/backup/`: ローカル検証時のバックアップ出力先
+
+### `tests/`（テスト資材）
+
+* Pester / Node / Bash による契約テストおよび補助スクリプト
+
+### `.github/`（Release 自動化）
+
+* `.github/workflows/release.yml`: GitHub Release ワークフロー
+* `.github/scripts/`: Release 補助スクリプト
+* `.github/release-assets.txt`: 配布資材一覧
 
 ## ローカル開発環境
 
